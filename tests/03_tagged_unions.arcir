@@ -1,0 +1,102 @@
+extern fn print_i64(i64) -> void
+extern fn print_str(str) -> void
+extern fn str_concat(str, str) -> str
+extern fn assert_eq_i64(i64, i64) -> void
+extern fn assert_true(bool) -> void
+
+class Item {
+  name: str
+  score: i64
+}
+
+struct NamedPair {
+  title: str,
+  value: i64,
+}
+
+union Payload {
+  Empty,
+  Num(i64),
+  Pair(NamedPair),
+  Obj(ref Item),
+}
+
+struct Wrapper {
+  active: bool,
+  payload: Payload,
+}
+
+fn @eval_payload(p: Payload) -> i64 {
+@entry:
+  switch_union %p {
+    Empty => @is_empty,
+    Num => @is_num,
+    Pair => @is_pair,
+    Obj => @is_obj,
+  }
+
+@is_empty:
+  %z = const i64 0
+  ret %z
+
+@is_num:
+  %n = union_get %p, Num
+  ret %n
+
+@is_pair:
+  %pr = union_get %p, Pair
+  %pv = struct_get %pr, value
+  ret %pv
+
+@is_obj:
+  %it = union_get %p, Obj
+  %sc = field_get %it, score
+  ret %sc
+}
+
+fn @main() -> i64 {
+@entry:
+  %u_empty = union_init Payload::Empty
+  %r0 = call @eval_payload(%u_empty)
+  %z = const i64 0
+  call assert_eq_i64(%r0, %z)
+
+  %p1 = const str "tok_"
+  %p2 = const str "gold"
+  %cname = call str_concat(%p1, %p2)
+  %s42 = const i64 42
+  %item = new Item { name: %cname, score: %s42 }
+
+  %u_obj = union_init Payload::Obj(%item)
+  %is_o = union_is %u_obj, Obj
+  call assert_true(%is_o)
+
+  # Store union with ref Item in stack slot, then overwrite with Pair, then Num
+  %slot = alloc Payload
+  store %slot, %u_obj
+
+  %ptitle = const str "pair_x"
+  %pval = const i64 99
+  %pair = struct_init NamedPair { title: %ptitle, value: %pval }
+  %u_pair = union_init Payload::Pair(%pair)
+  store %slot, %u_pair
+
+  %n7 = const i64 7
+  %u_num = union_init Payload::Num(%n7)
+  store %slot, %u_num
+
+  %cur = load %slot
+  %r_cur = call @eval_payload(%cur)
+  call assert_eq_i64(%r_cur, %n7)
+
+  # Union inside a struct
+  %b_true = const bool true
+  %w = struct_init Wrapper { active: %b_true, payload: %u_obj }
+  %wp = struct_get %w, payload
+  %r_w = call @eval_payload(%wp)
+  call assert_eq_i64(%r_w, %s42)
+
+  call print_i64(%r_w)
+  call print_i64(%r_cur)
+  ret %z
+}

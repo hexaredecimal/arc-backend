@@ -1,0 +1,79 @@
+extern fn print_i64(i64) -> void
+extern fn assert_eq_i64(i64, i64) -> void
+
+struct Handler {
+  weight: i64,
+  callback: fn(i64) -> i64,
+  name: str,
+}
+
+union Action {
+  NoOp,
+  Direct(i64),
+  Wrapped(Handler),
+}
+
+fn @scaled_add(bias: i64, factor: i64, x: i64) -> i64 {
+@entry:
+  %p = mul i64 %x, %factor
+  %r = add i64 %p, %bias
+  ret %r
+}
+
+fn @dispatch_action(act: Action, input: i64) -> i64 {
+@entry:
+  switch_union %act {
+    NoOp => @noop,
+    Direct => @direct,
+    Wrapped => @wrapped,
+  }
+
+@noop:
+  %z = const i64 0
+  ret %z
+
+@direct:
+  %d = union_get %act, Direct
+  %r = add i64 %d, %input
+  ret %r
+
+@wrapped:
+  %h = union_get %act, Wrapped
+  %w = struct_get %h, weight
+  %cb = struct_get %h, callback
+  %cr = call_closure %cb(%input)
+  %tot = add i64 %w, %cr
+  ret %tot
+}
+
+fn @main() -> i64 {
+@entry:
+  %bias = const i64 5
+  %factor = const i64 3
+  %cb = closure @scaled_add [%bias, %factor]
+  %hname = const str "multiplier"
+  %w10 = const i64 10
+  %h = struct_init Handler { weight: %w10, callback: %cb, name: %hname }
+
+  %act_w = union_init Action::Wrapped(%h)
+  %act_d = union_init Action::Direct(%w10)
+  %act_n = union_init Action::NoOp
+
+  %in4 = const i64 4
+  %r_w = call @dispatch_action(%act_w, %in4)
+  %r_d = call @dispatch_action(%act_d, %in4)
+  %r_n = call @dispatch_action(%act_n, %in4)
+
+  # 10 + (4 * 3 + 5) = 27
+  %e27 = const i64 27
+  %e14 = const i64 14
+  %e0 = const i64 0
+  call assert_eq_i64(%r_w, %e27)
+  call assert_eq_i64(%r_d, %e14)
+  call assert_eq_i64(%r_n, %e0)
+
+  call print_i64(%r_w)
+  call print_i64(%r_d)
+  %z = const i64 0
+  ret %z
+}

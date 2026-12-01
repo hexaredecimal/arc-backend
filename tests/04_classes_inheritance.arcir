@@ -1,0 +1,119 @@
+extern fn print_i64(i64) -> void
+extern fn print_str(str) -> void
+extern fn str_concat(str, str) -> str
+extern fn assert_eq_i64(i64, i64) -> void
+
+class Animal {
+  name: str
+  age: i64
+  virtual speak() -> i64 = @Animal_speak
+  virtual bonus(i64) -> i64 = @Animal_bonus
+}
+
+class Dog : Animal {
+  breed: str
+  friend: ref Animal
+  override speak() -> i64 = @Dog_speak
+}
+
+class RescueDog : Dog {
+  badge: str
+  missions: i64
+  override speak() -> i64 = @RescueDog_speak
+  override bonus(i64) -> i64 = @RescueDog_bonus
+}
+
+fn @Animal_speak(self: ref Animal) -> i64 {
+@entry:
+  %a = field_get %self, age
+  ret %a
+}
+
+fn @Animal_bonus(self: ref Animal, mult: i64) -> i64 {
+@entry:
+  %a = field_get %self, age
+  %r = mul i64 %a, %mult
+  ret %r
+}
+
+fn @Dog_speak(self: ref Dog) -> i64 {
+@entry:
+  %a = field_get %self, age
+  %ten = const i64 10
+  %r = add i64 %a, %ten
+  ret %r
+}
+
+fn @RescueDog_speak(self: ref RescueDog) -> i64 {
+@entry:
+  %m = field_get %self, missions
+  %hundred = const i64 100
+  %r = add i64 %m, %hundred
+  ret %r
+}
+
+fn @RescueDog_bonus(self: ref RescueDog, mult: i64) -> i64 {
+@entry:
+  %m = field_get %self, missions
+  %a = field_get %self, age
+  %sum = add i64 %m, %a
+  %r = mul i64 %sum, %mult
+  ret %r
+}
+
+fn @poly_speak(a: ref Animal) -> i64 {
+@entry:
+  %r = vcall %a.speak()
+  ret %r
+}
+
+fn @main() -> i64 {
+@entry:
+  %cat_n = const str "Whiskers"
+  %age3 = const i64 3
+  %cat = new Animal { name: %cat_n, age: %age3 }
+
+  %dog_n = const str "Rex"
+  %dog_b = const str "Shepherd"
+  %age5 = const i64 5
+  %dog = new Dog { name: %dog_n, age: %age5, breed: %dog_b, friend: %cat }
+
+  # Self-assignment edge case on ARC field
+  %cur_friend = field_get %dog, friend
+  field_set %dog, friend, %cur_friend
+
+  %rd_n = const str "Balto"
+  %rd_b = const str "Husky"
+  %p1 = const str "UNIT-"
+  %p2 = const str "09"
+  %badge = call str_concat(%p1, %p2)
+  %age4 = const i64 4
+  %m12 = const i64 12
+  %null_a = const null ref Animal
+  %rescue = new RescueDog { name: %rd_n, age: %age4, breed: %rd_b, friend: %null_a, badge: %badge, missions: %m12 }
+
+  %up_dog = cast %dog to ref Animal
+  %up_rescue = cast %rescue to ref Animal
+
+  %s_cat = call @poly_speak(%cat)
+  %s_dog = call @poly_speak(%up_dog)
+  %s_res = call @poly_speak(%up_rescue)
+
+  %e3 = const i64 3
+  %e15 = const i64 15
+  %e112 = const i64 112
+  call assert_eq_i64(%s_cat, %e3)
+  call assert_eq_i64(%s_dog, %e15)
+  call assert_eq_i64(%s_res, %e112)
+
+  %two = const i64 2
+  %bon = vcall %up_rescue.bonus(%two)
+  %e32 = const i64 32
+  call assert_eq_i64(%bon, %e32)
+
+  call print_i64(%s_dog)
+  call print_i64(%s_res)
+  call print_i64(%bon)
+  %zero = const i64 0
+  ret %zero
+}

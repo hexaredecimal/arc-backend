@@ -1,0 +1,67 @@
+extern fn print_i64(i64) -> void
+extern fn assert_eq_i64(i64, i64) -> void
+
+fn @compute_folded(x: i64) -> i64 {
+@entry:
+  %c1 = const i64 10
+  %c2 = const i64 20
+  %sum = add i64 %c1, %c2
+  %zero = const i64 0
+  %one = const i64 1
+  %x1 = add i64 %x, %zero
+  %x2 = mul i64 %x1, %one
+  %dead = mul i64 %x2, %c2
+  %cond = lt i64 %c1, %c2
+  cond_br %cond, @then, @else
+
+@then:
+  %res_then = add i64 %x2, %sum
+  br @merge
+
+@else:
+  %res_else = sub i64 %x2, %sum
+  br @merge
+
+@merge:
+  %final = phi i64 [@then: %res_then, @else: %res_else]
+  ret %final
+}
+
+fn @sum_loop(n: i64) -> i64 {
+@entry:
+  %z = const i64 0
+  %one = const i64 1
+  br @loop
+
+@loop:
+  %i = phi i64 [@entry: %z, @body: %next_i]
+  %acc = phi i64 [@entry: %z, @body: %next_acc]
+  %cmp = le i64 %i, %n
+  cond_br %cmp, @body, @exit
+
+@body:
+  %next_acc = add i64 %acc, %i
+  %next_i = add i64 %i, %one
+  br @loop
+
+@exit:
+  ret %acc
+}
+
+fn @main() -> i64 {
+@entry:
+  %five = const i64 5
+  %r1 = call @compute_folded(%five)
+  %exp1 = const i64 35
+  call assert_eq_i64(%r1, %exp1)
+
+  %ten = const i64 10
+  %r2 = call @sum_loop(%ten)
+  %exp2 = const i64 55
+  call assert_eq_i64(%r2, %exp2)
+
+  call print_i64(%r1)
+  call print_i64(%r2)
+  %zero = const i64 0
+  ret %zero
+}

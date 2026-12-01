@@ -1,0 +1,106 @@
+extern fn print_i64(i64) -> void
+extern fn assert_eq_i64(i64, i64) -> void
+
+class Token {
+  id: i64
+  tag: str
+}
+
+fn @make_token(id: i64, tag: str) -> ref Token {
+@entry:
+  %t = new Token { id: %id, tag: %tag }
+  ret %t
+}
+
+# Critical-edge & multi-phi edge case:
+# %a is live in @left and in phi of @merge, dead in @right;
+# %b is swapped with %a in loop phis!
+fn @critical_edge_test(flag: bool) -> i64 {
+@entry:
+  %id1 = const i64 11
+  %id2 = const i64 22
+  %s1 = const str "left_tok"
+  %s2 = const str "right_tok"
+  %a = call @make_token(%id1, %s1)
+  %b = call @make_token(%id2, %s2)
+
+  # Unused return value must be released immediately without leaking!
+  %id99 = const i64 99
+  %s99 = const str "ephemeral"
+  %unused = call @make_token(%id99, %s99)
+
+  cond_br %flag, @left, @right
+
+@left:
+  %la = field_get %a, id
+  br @merge
+
+@right:
+  # %a is dead along edge @entry -> @right!
+  %rb = field_get %b, id
+  br @merge
+
+@merge:
+  %chosen = phi ref Token [@left: %a, @right: %b]
+  %score = phi i64 [@left: %la, @right: %rb]
+  %cid = field_get %chosen, id
+  %total = add i64 %score, %cid
+  ret %total
+}
+
+# Simultaneous swap phi on ARC objects across loop iterations
+fn @swap_loop(iters: i64) -> i64 {
+@entry:
+  %z = const i64 0
+  %one = const i64 1
+  %id10 = const i64 10
+  %id20 = const i64 20
+  %sa = const str "A"
+  %sb = const str "B"
+  %t0 = call @make_token(%id10, %sa)
+  %t1 = call @make_token(%id20, %sb)
+  br @loop
+
+@loop:
+  %k = phi i64 [@entry: %z, @body: %nk]
+  %x = phi ref Token [@entry: %t0, @body: %y]
+  %y = phi ref Token [@entry: %t1, @body: %x]
+  %cond = lt i64 %k, %iters
+  cond_br %cond, @body, @done
+
+@body:
+  %nk = add i64 %k, %one
+  br @loop
+
+@done:
+  %xi = field_get %x, id
+  %yi = field_get %y, id
+  %mul2 = const i64 2
+  %x2 = mul i64 %xi, %mul2
+  %res = add i64 %x2, %yi
+  ret %res
+}
+
+fn @main() -> i64 {
+@entry:
+  %tr = const bool true
+  %fl = const bool false
+  %r1 = call @critical_edge_test(%tr)
+  %r2 = call @critical_edge_test(%fl)
+  %e22 = const i64 22
+  %e44 = const i64 44
+  call assert_eq_i64(%r1, %e22)
+  call assert_eq_i64(%r2, %e44)
+
+  %three = const i64 3
+  %r3 = call @swap_loop(%three)
+  # 3 swaps of (10, 20) -> (20, 10) -> 20*2 + 10 = 50
+  %e50 = const i64 50
+  call assert_eq_i64(%r3, %e50)
+
+  call print_i64(%r1)
+  call print_i64(%r2)
+  call print_i64(%r3)
+  %z = const i64 0
+  ret %z
+}

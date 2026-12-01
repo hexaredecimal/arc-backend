@@ -1,0 +1,64 @@
+extern fn print_i64(i64) -> void
+extern fn assert_eq_i64(i64, i64) -> void
+
+class Node {
+  val: i64
+  label: str
+  next: ref Node
+}
+
+fn @sum_list(head: ref Node) -> i64 {
+@entry:
+  %null_n = const null ref Node
+  %z = const i64 0
+  br @loop
+
+@loop:
+  %cur = phi ref Node [@entry: %head, @step: %nxt]
+  %acc = phi i64 [@entry: %z, @step: %nacc]
+  %is_null = eq %cur, %null_n
+  cond_br %is_null, @done, @step
+
+@step:
+  %v = field_get %cur, val
+  %nacc = add i64 %acc, %v
+  %nxt = field_get %cur, next
+  br @loop
+
+@done:
+  ret %acc
+}
+
+fn @main() -> i64 {
+@entry:
+  %null_n = const null ref Node
+  %s1 = const str "n1"
+  %s2 = const str "n2"
+  %s3 = const str "n3"
+  %s4 = const str "n4"
+
+  %v1 = const i64 10
+  %v2 = const i64 20
+  %v3 = const i64 30
+  %v4 = const i64 40
+
+  %n4 = new Node { val: %v4, label: %s4, next: %null_n }
+  %n3 = new Node { val: %v3, label: %s3, next: %n4 }
+  %n2 = new Node { val: %v2, label: %s2, next: %n3 }
+  %n1 = new Node { val: %v1, label: %s1, next: %n2 }
+
+  %total = call @sum_list(%n1)
+  %e100 = const i64 100
+  call assert_eq_i64(%total, %e100)
+
+  # Reassign middle link to drop %n3 (and keep %n4 alive via direct local %n4)
+  field_set %n2, next, %n4
+  %total2 = call @sum_list(%n1)
+  %e70 = const i64 70
+  call assert_eq_i64(%total2, %e70)
+
+  call print_i64(%total)
+  call print_i64(%total2)
+  %z = const i64 0
+  ret %z
+}

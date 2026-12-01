@@ -1,0 +1,130 @@
+extern fn print_i64(i64) -> void
+extern fn print_str(str) -> void
+extern fn assert_eq_i64(i64, i64) -> void
+
+class CounterTag {
+  label: str
+  base: i64
+}
+
+# Shared mutable box closure + object capture
+fn @inc_impl(state: box i64, tag: ref CounterTag, delta: i64) -> i64 {
+@entry:
+  %cur = box_get %state
+  %next = add i64 %cur, %delta
+  box_set %state, %next
+  %b = field_get %tag, base
+  %out = add i64 %next, %b
+  ret %out
+}
+
+fn @read_impl(state: box i64) -> i64 {
+@entry:
+  %cur = box_get %state
+  ret %cur
+}
+
+# Nested closure: outer closure returns inner closure capturing outer capture
+fn @inner_add(a: i64, b: i64, c: i64) -> i64 {
+@entry:
+  %ab = add i64 %a, %b
+  %abc = add i64 %ab, %c
+  ret %abc
+}
+
+fn @outer_maker(a: i64, b: i64) -> fn(i64) -> i64 {
+@entry:
+  %inner = closure @inner_add [%a, %b]
+  ret %inner
+}
+
+# Loop-iteration closure capture edge case:
+# Each iteration binds a fresh value %i into a new closure without sharing a mutable loop cell
+fn @loop_add_i(captured_i: i64, x: i64) -> i64 {
+@entry:
+  %r = add i64 %captured_i, %x
+  ret %r
+}
+
+fn @main() -> i64 {
+@entry:
+  %init0 = const i64 0
+  %shared = make_box i64 %init0
+  %lbl = const str "ctr"
+  %b10 = const i64 10
+  %tag = new CounterTag { label: %lbl, base: %b10 }
+
+  %inc = closure @inc_impl [%shared, %tag]
+  %read = closure @read_impl [%shared]
+
+  %five = const i64 5
+  %three = const i64 3
+  %r1 = call_closure %inc(%five)
+  %r2 = call_closure %inc(%three)
+  %r_read = call_closure %read()
+
+  %e15 = const i64 15
+  %e18 = const i64 18
+  %e8 = const i64 8
+  call assert_eq_i64(%r1, %e15)
+  call assert_eq_i64(%r2, %e18)
+  call assert_eq_i64(%r_read, %e8)
+
+  # Nested closure
+  %c100 = const i64 100
+  %maker = closure @outer_maker [%c100]
+  %c20 = const i64 20
+  %inner_fn = call_closure %maker(%c20)
+  %c7 = const i64 7
+  %r3 = call_closure %inner_fn(%c7)
+  %e127 = const i64 127
+  call assert_eq_i64(%r3, %e127)
+
+  # Loop-iteration closure capture: save closures from iteration 1 and iteration 2
+  %one = const i64 1
+  %two = const i64 2
+  %three2 = const i64 3
+  %slot1 = alloc fn(i64) -> i64
+  %slot2 = alloc fn(i64) -> i64
+  br @loop
+
+@loop:
+  %i = phi i64 [@entry: %one, @step: %next_i]
+  %cond = le i64 %i, %two
+  cond_br %cond, @step, @after
+
+@step:
+  %fn_i = closure @loop_add_i [%i]
+  %is1 = eq i64 %i, %one
+  cond_br %is1, @save1, @save2
+
+@save1:
+  store %slot1, %fn_i
+  br @next
+
+@save2:
+  store %slot2, %fn_i
+  br @next
+
+@next:
+  %next_i = add i64 %i, %one
+  br @loop
+
+@after:
+  %f1 = load %slot1
+  %f2 = load %slot2
+  %ten = const i64 10
+  %v1 = call_closure %f1(%ten)
+  %v2 = call_closure %f2(%ten)
+  %e11 = const i64 11
+  %e12 = const i64 12
+  call assert_eq_i64(%v1, %e11)
+  call assert_eq_i64(%v2, %e12)
+
+  call print_i64(%r2)
+  call print_i64(%r3)
+  call print_i64(%v1)
+  call print_i64(%v2)
+  %z = const i64 0
+  ret %z
+}

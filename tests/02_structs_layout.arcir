@@ -1,0 +1,72 @@
+extern fn print_i64(i64) -> void
+extern fn print_str(str) -> void
+extern fn str_concat(str, str) -> str
+extern fn assert_eq_i64(i64, i64) -> void
+extern fn assert_true(bool) -> void
+extern fn str_eq(str, str) -> bool
+
+struct Meta {
+  flag: bool,
+  tag: i32,
+  label: str,
+  weight: i64,
+}
+
+struct Envelope {
+  id: i64,
+  active: bool,
+  meta: Meta,
+  note: str,
+}
+
+fn @update_envelope(env: Envelope, new_note: str) -> Envelope {
+@entry:
+  %updated = struct_set %env, note, %new_note
+  ret %updated
+}
+
+fn @main() -> i64 {
+@entry:
+  %t = const bool true
+  %f = const bool false
+  %tag1 = const i32 7
+  %w = const i64 900
+  %s1 = const str "alpha"
+  %s2 = const str "-node"
+  %lbl = call str_concat(%s1, %s2)
+  %m = struct_init Meta { flag: %t, tag: %tag1, label: %lbl, weight: %w }
+
+  %id1 = const i64 101
+  %note1 = const str "initial"
+  %e1 = struct_init Envelope { id: %id1, active: %t, meta: %m, note: %note1 }
+
+  %note2 = const str "revised"
+  %e2 = call @update_envelope(%e1, %note2)
+
+  # Verify original e1 still holds "initial" and updated e2 holds "revised"
+  %n1 = struct_get %e1, note
+  %n2 = struct_get %e2, note
+  %ok1 = call str_eq(%n1, %note1)
+  %ok2 = call str_eq(%n2, %note2)
+  call assert_true(%ok1)
+  call assert_true(%ok2)
+
+  # Overwrite stack alloc slot holding struct with ARC fields
+  %slot = alloc Envelope
+  store %slot, %e1
+  store %slot, %e2
+  %loaded = load %slot
+  %lm = struct_get %loaded, meta
+  %ll = struct_get %lm, label
+  %exp_lbl = const str "alpha-node"
+  %ok3 = call str_eq(%ll, %exp_lbl)
+  call assert_true(%ok3)
+
+  %lw = struct_get %lm, weight
+  call assert_eq_i64(%lw, %w)
+  call print_str(%ll)
+  call print_str(%n2)
+
+  %zero = const i64 0
+  ret %zero
+}
